@@ -13,7 +13,7 @@ generate:
 # What every change (ports, releases) must pass: regenerate with the floor's
 # compiler (generated code lives only in tacplus/, so generation touching any
 # file git sees is a failure), check no upstream reference crept back, test
-# the release scripts (ci/), then build (static, as the release image does),
+# the release scripts (ci/) and that every image base is pinned by digest, then build (static, as the release image does),
 # vet and test.
 gates:
   #!/usr/bin/env bash
@@ -27,6 +27,9 @@ gates:
   # The release image runs unprivileged (#10): the Dockerfile's last USER is the fixed 65532:65532.
   user="$({ grep -E '^USER[[:space:]]' Dockerfile || true; } | tail -n 1 | awk '{print $2}')"
   test "$user" = "65532:65532" || { echo "gates: Dockerfile's last USER is '${user}', not 65532:65532" >&2; exit 1; }
+  # Every image base is pinned by digest, never a floating tag (#21): the check, then its tests.
+  ci/pinned-bases.sh
+  ci/pinned-bases_test.sh
   before="$(git status --porcelain)"
   {{TACPLUS}} build --tag latest
   if [[ "$(git status --porcelain)" != "$before" ]]; then
