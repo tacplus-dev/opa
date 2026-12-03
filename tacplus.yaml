@@ -13,3 +13,7 @@ header: |
 depends:
   - kernel
 grpc-servers: all
+# opa authorizes every service's RPCs (grpc-servers: all), so its generation reads the
+# fleet's merged protos: a fleet builds it per fleet, never runs its release image as is
+# (tacplus-dev/tacplus#1038; tacplus docs/USER.md, "Which services a fleet builds").
+fleet-built: true
