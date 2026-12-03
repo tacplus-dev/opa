@@ -1,0 +1,7 @@
+the local build of opa 930e348, the gates full on base bcb101b, in the build image it pins, on this looper VM: its full log is /var/lib/looper-cache/work/opa/runs/20261203T022930Z-issue-31/builds/20261203T031227Z-2243515276.log
+it is waiting for a build slot: all 2 of this looper VM's (LOOPER_VM_BUILDS) are taken: eventbus#56 247f897, llmproxy#15 9feb87c
+[2026-12-03T03:22:28Z] waiting for the local build's verdict: running since 10m
+[2026-12-03T03:32:28Z] waiting for the local build's verdict: running since 20m
+[2026-12-03T03:42:28Z] waiting for the local build's verdict: running since 30m
+[2026-12-03T03:52:28Z] waiting for the local build's verdict: running since 40m
+[2026-12-03T04:02:28Z] waiting for the local build's verdict: running since 50m
