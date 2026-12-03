@@ -10,6 +10,7 @@ Unreleased; tacplus floor 2.4 declared on main (cca8282), gates waiting on the c
 - Nothing unblocked: every open issue waits on #1, which waits on tacplus-dev/tacplus#189.
 - Policies evaluate without network built-ins and within the RPC's deadline (#11). Agent, at Jody's request, 2026-11-10.
 - A proxy-policy result field of the wrong type fails closed, as `token_use` does since #13 (#19). Hub, on Jody's standing authority, 2026-11-21 (`tacplus-dev/roadmap:suggestions/2026-11-21-opa-s-proxy-policy-fails-closed-on-a-result-field-of-the-wrong-type-as-it-does-on-token-use-a-dropped-append-aud-or-extra-claims-is-a-token-the-policy-did-not-mean.md`).
+- Inherited (looper#264): tacplus.yaml: declare fleet-built: true (a fleet builds opa against its merged protos) (#31), the other half of tacplus-dev/tacplus#1038, which is approved; its approval came with it (looper#342). The looper, 2026-12-03.
 
 ## Later
 - Declare the tacplus floor 2.4: gates pass (#1; blocked on tacplus-dev/tacplus#189)
