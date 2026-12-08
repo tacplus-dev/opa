@@ -13,7 +13,7 @@ generate:
 # What every change (ports, releases) must pass: regenerate with the floor's
 # compiler (generated code lives only in tacplus/, so generation touching any
 # file git sees is a failure), check no upstream reference crept back, test
-# the release scripts (ci/) and that every image base is pinned by digest, then build (static, as the release image does),
+# the release scripts (ci/) and that every image base is pinned by digest, then build (static, for each of the release image's platforms),
 # vet and test.
 gates:
   #!/usr/bin/env bash
@@ -38,7 +38,11 @@ gates:
     exit 1
   fi
   ci/release_test.sh
-  CGO_ENABLED=0 go build -trimpath -o bin/opa .
+  # The release image's binary, for each of its platforms (the Dockerfile COPYs bin/opa-linux-${TARGETARCH}):
+  # the publish ships what these gates built, so they build it for every platform, not their runner's alone.
+  for arch in amd64 arm64; do
+    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "bin/opa-linux-$arch" .
+  done
   go vet ./...
   go test ./...
   echo "gates: ok"

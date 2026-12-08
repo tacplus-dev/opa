@@ -4,11 +4,12 @@
 #
 # Usage:  ci/release-image.sh VERSION REVISION [TAG...]
 #
-# Run in the checkout of the tag. The Dockerfile takes its binaries from beside it, as the fleet's image
-# pipeline puts them there: for each architecture in ARCHS (default "arm64") this stages a build context with
-# bin/opa-linux-<arch> (ci/release-build.sh) as bin/opa and bin/launcher/launcher-linux-<arch>, and builds it
-# labelled with VERSION, REVISION, its commit time and this repository. With TAGs, each architecture is pushed
-# by digest and $IMAGE:<TAG> (each TAG) is pointed at all of them. Without, nothing is pushed: the dry run.
+# Run in the checkout of the tag. The Dockerfile takes opa's binary from beside it, as the gates build it, and
+# fetches the launcher by checksum itself: for each architecture in ARCHS (default "arm64") this stages a build
+# context with bin/opa-linux-<arch> (ci/release-build.sh), and builds it labelled with VERSION, REVISION, its
+# commit time and this repository. (A tag up to v0.3.1 has the older Dockerfile, which COPYs bin/opa and
+# launcher-linux-<arch> from beside it: this script no longer stages those.) With TAGs, each architecture is
+# pushed by digest and $IMAGE:<TAG> (each TAG) is pointed at all of them. Without, nothing is pushed: the dry run.
 set -euo pipefail
 
 version="$1"
@@ -27,8 +28,7 @@ for arch in ${ARCHS:-arm64}; do
   rm -rf "$ctx"
   mkdir -p "$ctx/bin"
   cp Dockerfile "$ctx/"
-  cp "bin/opa-linux-$arch" "$ctx/bin/opa"
-  cp "bin/launcher/launcher-linux-$arch" "$ctx/"
+  cp "bin/opa-linux-$arch" "$ctx/bin/"
 
   output="type=cacheonly"
   (($#)) && output="type=image,name=$image,push-by-digest=true,name-canonical=true,push=true"

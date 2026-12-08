@@ -77,8 +77,9 @@ whose run failed: its own source is checked out, gated, built and published as a
 `ci/` ([ci/checkout.sh](ci/checkout.sh)); the tag never moves. A tag that predates `tacplus.lock` (v0.1.0) is
 built with the pin [ci/locks/](ci/locks/) names for it. A dry run of an existing tag builds it; of any other
 version, it builds main's head, tagged locally. The release rules are tested by
-[ci/release_test.sh](ci/release_test.sh), part of `just gates`. The launcher in the image is built from source
-at `LAUNCHER_COMMIT` in release.yml.
+[ci/release_test.sh](ci/release_test.sh), part of `just gates`. The launcher in the image is the tacplus-dev/launcher
+release the Dockerfile pins (`LAUNCHER_VERSION`), each binary checked by its sha256; release.yml's from-source
+launcher build (`LAUNCHER_COMMIT`) is no longer used by the image and awaits retirement (a workflow change).
 
 ## Proto
 

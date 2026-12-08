@@ -30,3 +30,4 @@ Append-only: add entries at the end, never edit or remove one (CI enforces it). 
 - 2026-11-29 looper issue Pinned images behind their lines: relock (tacplus.lock: tacplus 2.6.16 → 2.6.17, and 1 more) (#25)
 - 2026-12-02 looper issue Release image base pinned by digest, not the floating tag (#21)
 - 2026-12-01 looper issue tacplus floor 2.6 is behind the latest released line (2.7): move the floor to 2.7 once build:2.7 is published (#23)
+- 2026-12-08 looper release pipeline refused the image at publish (main 0142017): gates build bin/opa-linux-{amd64,arm64}, the Dockerfile COPYs its platform's and fetches the launcher v0.1.0 by checksum
