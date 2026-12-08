@@ -200,6 +200,7 @@ func (h *Handler) EvalEntitlement(ctx context.Context, caller *servicemanager.Ca
 	sort.Strings(claimKeys)
 	zap.L().Info("EvalEntitlement input",
 		zap.String("namespace", req.GetNamespace()),
+		zap.String("trace_id", req.GetTraceId()),
 		zap.Strings("claim_keys", claimKeys))
 
 	result, err := eval.Evaluate(ctx, input)
@@ -207,7 +208,14 @@ func (h *Handler) EvalEntitlement(ctx context.Context, caller *servicemanager.Ca
 		return nil, evalError(ctx, err)
 	}
 
-	zap.L().Info("EvalEntitlement result", zap.Any("result", result), zap.String("type", fmt.Sprintf("%T", result)))
+	// The result is the claims' second copy (opa#36): a policy is free to put a
+	// claim into it -- the email as default_project, the subject into namespace
+	// or a grant -- so its values are logged at DEBUG only, and INFO gets its
+	// shape (logEntitlementResponse).
+	zap.L().Debug("EvalEntitlement result",
+		zap.String("trace_id", req.GetTraceId()),
+		zap.Any("result", result),
+		zap.String("type", fmt.Sprintf("%T", result)))
 
 	resp := &userentitlements_pb.EntitlementEvalResult{}
 
@@ -263,8 +271,7 @@ func (h *Handler) EvalEntitlement(ctx context.Context, caller *servicemanager.Ca
 				return nil, status.Errorf(codes.Internal, "failed to expand all_entitlements: %v", err)
 			}
 			resp.TokenEntitlements = te
-			zap.L().Info("EvalEntitlement: expanded all_entitlements to explicit grants",
-				zap.String("token_entitlements", string(normalizedJSON)))
+			logEntitlementResponse(req, obj, resp, normalizedJSON)
 			return resp, nil
 		}
 	}
@@ -286,9 +293,30 @@ func (h *Handler) EvalEntitlement(ctx context.Context, caller *servicemanager.Ca
 
 	resp.TokenEntitlements = te
 
-	zap.L().Info("EvalEntitlement response", zap.String("token_entitlements", string(normalizedJSON)))
+	logEntitlementResponse(req, obj, resp, normalizedJSON)
 
 	return resp, nil
+}
+
+// logEntitlementResponse logs what operations need of an evaluation at INFO --
+// the request's namespace and trace id, the keys the policy's result carried
+// and how many grants it resolved to -- and the token entitlements themselves
+// at DEBUG only: grant, data_grant and azp strings are the policy's to choose,
+// so a claim value can ride in them as in any other result field (opa#36).
+func logEntitlementResponse(req *userentitlements_pb.EntitlementEvalInput, result map[string]any, resp *userentitlements_pb.EntitlementEvalResult, normalizedJSON []byte) {
+	resultKeys := make([]string, 0, len(result))
+	for k := range result {
+		resultKeys = append(resultKeys, k)
+	}
+	sort.Strings(resultKeys)
+	zap.L().Info("EvalEntitlement response",
+		zap.String("namespace", req.GetNamespace()),
+		zap.String("trace_id", req.GetTraceId()),
+		zap.Strings("result_keys", resultKeys),
+		zap.Int("grant_count", len(resp.GetTokenEntitlements().GetGrants())))
+	zap.L().Debug("EvalEntitlement response token_entitlements",
+		zap.String("trace_id", req.GetTraceId()),
+		zap.String("token_entitlements", string(normalizedJSON)))
 }
 
 // evalError is the status of a failed evaluation: DEADLINE_EXCEEDED or CANCELED
@@ -638,7 +666,7 @@ func (h *Handler) EvalProxyPolicy(ctx context.Context, caller *servicemanager.Ca
 		"metadata": req.GetMetadata(),
 	}
 
-	zap.L().Info("EvalProxyPolicy", zap.String("metadata", req.GetMetadata()))
+	zap.L().Info("EvalProxyPolicy", zap.String("metadata", req.GetMetadata()), zap.String("trace_id", req.GetTraceId()))
 
 	result, err := eval.Evaluate(ctx, input)
 	if err != nil {
@@ -735,12 +763,20 @@ func (h *Handler) EvalProxyPolicy(ctx context.Context, caller *servicemanager.Ca
 		resp.ExtraClaims = s
 	}
 
+	// url and reason are the policy's to write and may carry a claim (a
+	// per-user upstream, "denied for <email>"), so INFO says whether each was
+	// set and only DEBUG has the values (opa#36).
 	zap.L().Info("EvalProxyPolicy result",
+		zap.String("trace_id", req.GetTraceId()),
 		zap.Bool("allow", resp.Allow),
-		zap.String("url", resp.Url),
-		zap.String("reason", resp.Reason),
+		zap.Bool("has_url", resp.Url != ""),
+		zap.Bool("has_reason", resp.Reason != ""),
 		zap.String("auth_type", resp.AuthType.String()),
 		zap.Bool("extra_claims", resp.ExtraClaims != nil))
+	zap.L().Debug("EvalProxyPolicy result values",
+		zap.String("trace_id", req.GetTraceId()),
+		zap.String("url", resp.Url),
+		zap.String("reason", resp.Reason))
 
 	return resp, nil
 }
