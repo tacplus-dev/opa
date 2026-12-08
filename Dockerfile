@@ -56,7 +56,7 @@ RUN apk upgrade --no-cache && apk add --no-cache ca-certificates \
 ARG TARGETARCH
 COPY bin/opa-linux-${TARGETARCH} /usr/local/bin/opa
 COPY --from=launcher /launcher-${TARGETARCH} /usr/local/bin/launcher
-ENV LAUNCH_CMD="opa" HEALTH_PORT=8443
+ENV LAUNCH_CMD="opa" HEALTH_PORT=8444
 
 # Nothing opa does needs root, and it writes nothing (policies arrive over gRPC,
 # the bootstrap config is read only). A fixed UID/GID, not an adduser default, so

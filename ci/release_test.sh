@@ -141,6 +141,8 @@ check "a version not tagged yet is not tagged" "$(git -C "$tmp/clone" tag -l v0.
 # bash reads every construct the script's sh uses).
 dockerfile="$ci/../Dockerfile"
 stage="$(awk 'toupper($1) == "FROM" { s = "" } { s = s $0 "\n" } END { printf "%s", s }' "$dockerfile")"
+check "the launcher probes the chassis's plaintext health port 8444, not the TLS port (launcher README: a probe at 8443 without HEALTH_CA fails and kills the child after 5 min)" \
+  "$(grep -cxF 'ENV LAUNCH_CMD="opa" HEALTH_PORT=8444' <<<"$stage")" "1"
 upgrade="$(awk '/^RUN apk upgrade --no-cache / { on = 1 } on { l = $0; more = sub(/\\$/, "", l); printf "%s", l; if (!more) exit }' <<<"$stage" | sed '1s/^RUN //')"
 for want in 'apk add --no-cache ca-certificates' 'libssl3=3.5.10-r0' 'libcrypto3=3.5.10-r0' 'busybox=1.37.0-r32' 'ssl_client=1.37.0-r32' 'apk version -t' 'exit 1'; do
   check "the last stage's apk upgrade holds '$want'" "$(grep -qF -e "$want" <<<"$upgrade" && echo yes || echo no)" "yes"
