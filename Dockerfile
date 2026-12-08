@@ -39,7 +39,16 @@ LABEL org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.title="Uncle OPA" \
       org.opencontainers.image.description="OPA policy evaluation service for Schematic control plane"
 
-RUN apk add --no-cache ca-certificates
+# The base tag lags Alpine's fixes (3.24.4, f59abe65, ships OpenSSL 3.5.9-r0: CVE-2026-107494,
+# CVE-2026-124709; busybox 1.37.0-r31: CVE-2026-140044): upgrade it, then fail the build
+# below the fixed versions (#34, as tenantecho#28 and coop#31 do). Alpine keeps no dated
+# snapshot of its index, so the floors are what pin. Move the digest once the tag carries them.
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates \
+ && for floor in libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 busybox=1.37.0-r32 ssl_client=1.37.0-r32; do \
+      have="$(awk -v p="${floor%%=*}" '/^P:/ { n = substr($0, 3) } /^V:/ && n == p { print substr($0, 3) }' /lib/apk/db/installed)"; \
+      [ -n "$have" ] && apk version -t "$have" "${floor#*=}" | grep -qx '[=>]' \
+        || { echo "${floor%%=*} ${have:-(not installed)} is older than ${floor#*=} (#34)" >&2; exit 1; }; \
+    done
 
 # The binary of this image's platform, as the gates built it (`just gates` builds
 # bin/opa-linux-<arch> for every platform: they run on one machine, so a single

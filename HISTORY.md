@@ -31,3 +31,4 @@ Append-only: add entries at the end, never edit or remove one (CI enforces it). 
 - 2026-12-02 looper issue Release image base pinned by digest, not the floating tag (#21)
 - 2026-12-01 looper issue tacplus floor 2.6 is behind the latest released line (2.7): move the floor to 2.7 once build:2.7 is published (#23)
 - 2026-12-08 looper release pipeline refused the image at publish (main 0142017): gates build bin/opa-linux-{amd64,arm64}, the Dockerfile COPYs its platform's and fetches the launcher v0.1.0 by checksum
+- 2026-12-08 looper issue The release image ships alpine 3.24.4's OpenSSL 3.5.9-r0 and busybox 1.37.0-r31 (7 HIGHs the first main release's scan failed on): apk upgrade with floors libssl3, libcrypto3 3.5.10-r0, busybox, ssl_client 1.37.0-r32; base-digest exceptions until 2026-12-31 (#34)
