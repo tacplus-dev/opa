@@ -47,12 +47,18 @@ const (
 type Handler struct {
 	mu         sync.RWMutex
 	evaluators map[string]*PolicyEvaluator // keyed by entry_point
+	// tenantEntitlements is Config.tenant_entitlements_policies compiled: the
+	// entitlements evaluator for each tenant namespace (full path), consulted
+	// before the root one in evaluators[EntitlementsEntryPoint]. Guarded by mu,
+	// like evaluators, and replaced whole on every config push.
+	tenantEntitlements map[string]*PolicyEvaluator
 }
 
 // NewHandler creates a new Handler.
 func NewHandler() *Handler {
 	return &Handler{
-		evaluators: make(map[string]*PolicyEvaluator),
+		evaluators:         make(map[string]*PolicyEvaluator),
+		tenantEntitlements: make(map[string]*PolicyEvaluator),
 	}
 }
 
@@ -100,8 +106,39 @@ func (h *Handler) ProxypolicyOpaEvalConfig(cfg *pb.Config) error {
 }
 
 // UserentitlementsOpaEvalConfig is called by the SM with initial config and on every update.
-// Loads the entitlements_policy OPA bundle.
+// Loads the entitlements_policy OPA bundle (the cluster root's) and one bundle
+// per tenant namespace from tenant_entitlements_policies (opa#35).
+//
+// The push is applied whole or not at all: every tenant policy is compiled
+// exactly as the root one is, and one that fails -- or an entry with no
+// namespace, or a namespace listed twice -- fails the callback the way a bad
+// root policy does, leaving the root and tenant policies loaded before it in
+// force. The tenant list replaces the previous one, so a tenant dropped from
+// the config is dropped here and its callers fall back to the root policy.
 func (h *Handler) UserentitlementsOpaEvalConfig(cfg *pb.Config) error {
+	tenants := make(map[string]*PolicyEvaluator, len(cfg.GetTenantEntitlementsPolicies()))
+	for _, entry := range cfg.GetTenantEntitlementsPolicies() {
+		ns := entry.GetNamespace()
+		if ns == "" {
+			return fmt.Errorf("tenant entitlements policy: entry has an empty namespace")
+		}
+		if _, dup := tenants[ns]; dup {
+			return fmt.Errorf("tenant entitlements policy for namespace %q: namespace listed more than once", ns)
+		}
+		if entry.GetPolicy() == nil {
+			// The contract's "absent": no tenant policy, so the namespace is
+			// served by the root one. Said in the log rather than silently.
+			zap.L().Warn("tenant entitlements policy entry has no policy; namespace falls back to the root policy",
+				zap.String("namespace", ns))
+			continue
+		}
+		eval, err := compilePolicy(entry.GetPolicy(), EntitlementsEntryPoint)
+		if err != nil {
+			return fmt.Errorf("tenant entitlements policy for namespace %q: %w", ns, err)
+		}
+		tenants[ns] = eval
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -109,6 +146,11 @@ func (h *Handler) UserentitlementsOpaEvalConfig(cfg *pb.Config) error {
 		if err := h.loadPolicy(policy, EntitlementsEntryPoint); err != nil {
 			return fmt.Errorf("entitlements policy: %w", err)
 		}
+	}
+
+	h.tenantEntitlements = tenants
+	for ns := range tenants {
+		zap.L().Info("loaded tenant OPA policy", zap.String("entry_point", EntitlementsEntryPoint), zap.String("namespace", ns))
 	}
 
 	return nil
@@ -127,7 +169,7 @@ func (h *Handler) Shutdown(ctx context.Context) {}
 // "token_entitlements" key of the eval result. Kernel embeds it
 // in the JWT service_entitlements claim without further expansion.
 func (h *Handler) EvalEntitlement(ctx context.Context, caller *servicemanager.Caller, req *userentitlements_pb.EntitlementEvalInput) (*userentitlements_pb.EntitlementEvalResult, error) {
-	eval, err := h.getEvaluator(EntitlementsEntryPoint)
+	eval, err := h.getEntitlementsEvaluator(req.GetNamespace())
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "no policy loaded: %v", err)
 	}
@@ -720,22 +762,28 @@ func wrongTypedField(field, want string, raw interface{}) error {
 // were reported as "loaded OPA policy". Refusing the load surfaces it to the
 // operator as a config error and leaves the previously loaded policy in force.
 func (h *Handler) loadPolicy(policy *opaPb.OpaPolicy, wantEntryPoint string) error {
-	ep := policy.GetEntryPoint()
-	if ep == "" {
-		return fmt.Errorf("policy missing entry_point")
-	}
-	if ep != wantEntryPoint {
-		return fmt.Errorf("policy declares entry_point %q but this slot is evaluated at %q; refusing the load, the previously loaded policy stays in force", ep, wantEntryPoint)
-	}
-
-	eval, err := NewPolicyEvaluator(policy)
+	eval, err := compilePolicy(policy, wantEntryPoint)
 	if err != nil {
 		return err
 	}
 
-	h.evaluators[ep] = eval
-	zap.L().Info("loaded OPA policy", zap.String("entry_point", ep))
+	h.evaluators[wantEntryPoint] = eval
+	zap.L().Info("loaded OPA policy", zap.String("entry_point", wantEntryPoint))
 	return nil
+}
+
+// compilePolicy checks policy's declared entry point against wantEntryPoint (see
+// loadPolicy) and compiles it, storing nothing. Root and tenant policies both go
+// through it, so a tenant policy is held to exactly the root's checks.
+func compilePolicy(policy *opaPb.OpaPolicy, wantEntryPoint string) (*PolicyEvaluator, error) {
+	ep := policy.GetEntryPoint()
+	if ep == "" {
+		return nil, fmt.Errorf("policy missing entry_point")
+	}
+	if ep != wantEntryPoint {
+		return nil, fmt.Errorf("policy declares entry_point %q but this slot is evaluated at %q; refusing the load, the previously loaded policy stays in force", ep, wantEntryPoint)
+	}
+	return NewPolicyEvaluator(policy)
 }
 
 // parseTokenUse converts an OPA-returned token_use value (string name or number) to the
@@ -831,6 +879,26 @@ func (h *Handler) getEvaluator(entryPoint string) (*PolicyEvaluator, error) {
 	eval, ok := h.evaluators[entryPoint]
 	if !ok {
 		return nil, fmt.Errorf("no policy loaded for entry_point %q", entryPoint)
+	}
+	return eval, nil
+}
+
+// getEntitlementsEvaluator returns the entitlements evaluator for a caller in
+// namespace: that tenant's policy when tenant_entitlements_policies has an entry
+// for exactly this namespace, else the cluster root's. The match is exact on
+// the full path, as the contract keys the list ("one entitlements policy per
+// project namespace (full path)"); a namespace below a tenant's is not that
+// tenant's and gets the root policy, never a guessed ancestor's.
+func (h *Handler) getEntitlementsEvaluator(namespace string) (*PolicyEvaluator, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if eval, ok := h.tenantEntitlements[namespace]; ok {
+		return eval, nil
+	}
+	eval, ok := h.evaluators[EntitlementsEntryPoint]
+	if !ok {
+		return nil, fmt.Errorf("no policy loaded for entry_point %q and none for namespace %q", EntitlementsEntryPoint, namespace)
 	}
 	return eval, nil
 }
