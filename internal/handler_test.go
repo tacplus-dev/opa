@@ -218,13 +218,48 @@ func TestAllEntitlementsUseGeneratedGrantNames(t *testing.T) {
 	// contract and depends in this repository's build since tacplus 2.4, where
 	// stratum is not in the run. Completeness holds in both, and in a fleet
 	// build it still demands STRATUM_ANY.
+	//
+	// The one exception is an exact grant no wildcard reaches: a tenant's explicit
+	// grant (tacplus#1256, stratum's SliceWriter) is given by name or not at all, so
+	// its package may have no _ANY in this tree. Such a token must then stay out of
+	// every wildcard the roles are minted with.
+	reached := map[string]bool{}
+	for _, token := range tokens {
+		for _, exact := range grants.Expand(token) {
+			reached[exact] = true
+		}
+	}
 	for _, token := range grants.Tokens() {
 		g, _ := grants.Lookup(token)
 		want := strings.ToUpper(g.Package) + "_ANY"
-		if !containsString(tokens, want) {
+		if containsString(tokens, want) {
+			continue
+		}
+		if g.Capability != "" || !explicitOnly(token) {
 			t.Errorf("allEntitlementGrantTokens() missing %s (catalog has %s): %v", want, token, tokens)
+			continue
+		}
+		if reached[token] {
+			t.Errorf("explicit grant %s is reached by a role's wildcard: %v", token, tokens)
 		}
 	}
+}
+
+// explicitOnly reports whether no wildcard in the generated catalog expands to
+// the exact grant token (tacplus#1256: no package or capability wildcard grants it).
+func explicitOnly(token string) bool {
+	for _, other := range grants.Tokens() {
+		g, _ := grants.Lookup(other)
+		if g.Capability == "" {
+			continue
+		}
+		for _, exact := range g.ExpandsTo {
+			if exact == token {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func firstGrantToken(t *testing.T, te *entitlements_pb.TokenEntitlements) string {
